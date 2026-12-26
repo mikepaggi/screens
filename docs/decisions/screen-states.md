@@ -332,8 +332,9 @@ with six looks, once per task. They got no help with the format.
 - **The name a screen reader says** stayed the same whatever the label was, in several of those
   fields. A new component's name now follows the text it repeats, and
   `screens_set_component_field` can change it. In a third run, all four fields had it right.
-- **Still hard for them:** giving a new color a value for dark mode. Without files to edit,
-  Haiku could only report that its red border was too faint there.
+- **A new color in dark mode** was out of reach without files to edit, so Haiku's red border
+  stayed too faint there. With `screens_set_token_mode`, all four fields got a lighter red
+  for dark mode, and passed `validate` with no warnings.
 
 ## Not checked
 

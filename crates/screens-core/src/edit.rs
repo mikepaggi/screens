@@ -20,6 +20,7 @@ mod promote;
 mod sections;
 mod states;
 mod strings;
+mod token_modes;
 mod vector;
 pub use component_states::{
     remove_component_state, replaced_reference, set_component_field, set_component_state,
@@ -34,6 +35,7 @@ pub use strings::{
     ComponentText, extract_component_string, extract_string, replaced_string, set_strings,
     string_files,
 };
+pub use token_modes::{set_token_mode, token_mode_file};
 pub use vector::{add_path, combine_nodes, convert_to_path, edit_path_at};
 
 #[derive(Debug, thiserror::Error)]
@@ -2530,27 +2532,8 @@ pub fn add_token(
         }
         Err(_) => Json::Object(Default::default()),
     };
-    let mut group = doc
-        .as_object_mut()
-        .ok_or_else(|| invalid(format!("{}: top level must be an object", file.display())))?;
-    let mut inherited: Option<String> = None;
     let (last, groups) = parts.split_last().expect("split never yields nothing");
-    for part in groups {
-        if let Some(t) = group.get("$type").and_then(Json::as_str) {
-            inherited = Some(t.to_owned());
-        }
-        let entry = group
-            .entry(part.to_string())
-            .or_insert_with(|| Json::Object(Default::default()));
-        let obj = entry
-            .as_object_mut()
-            .filter(|o| !o.contains_key("$value"))
-            .ok_or_else(|| invalid(format!("`{part}` in `{path}` is a token, not a group")))?;
-        group = obj;
-    }
-    if let Some(t) = group.get("$type").and_then(Json::as_str) {
-        inherited = Some(t.to_owned());
-    }
+    let (group, inherited) = token_group(&mut doc, groups, path, &file)?;
     let mut token = serde_json::Map::new();
     if inherited.as_deref() != Some(kind) {
         token.insert("$type".into(), Json::from(kind));
@@ -2580,6 +2563,39 @@ pub fn add_token(
         .tokens
         .insert(path.to_owned(), token);
     Ok(file)
+}
+
+/// The group a token goes in, which is made if needed, and the type tokens in
+/// it have unless they say otherwise.
+fn token_group<'a>(
+    doc: &'a mut Json,
+    groups: &[&str],
+    path: &str,
+    file: &std::path::Path,
+) -> Result<(&'a mut serde_json::Map<String, Json>, Option<String>), EditError> {
+    let invalid = |reason: String| EditError::Invalid {
+        field: "token".into(),
+        reason,
+    };
+    let mut group = doc
+        .as_object_mut()
+        .ok_or_else(|| invalid(format!("{}: top level must be an object", file.display())))?;
+    let kind = |group: &serde_json::Map<String, Json>| {
+        let kind = group.get("$type").and_then(Json::as_str);
+        kind.map(str::to_owned)
+    };
+    let mut inherited = kind(group);
+    for part in groups {
+        let entry = group
+            .entry(part.to_string())
+            .or_insert_with(|| Json::Object(Default::default()));
+        group = entry
+            .as_object_mut()
+            .filter(|o| !o.contains_key("$value"))
+            .ok_or_else(|| invalid(format!("`{part}` in `{path}` is a token, not a group")))?;
+        inherited = kind(group).or(inherited);
+    }
+    Ok((group, inherited))
 }
 
 /// A layer's stored value for a field, null when it has none, and whether it

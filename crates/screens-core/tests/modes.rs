@@ -947,3 +947,158 @@ fn an_image_takes_a_path_or_a_file_token_only() {
         assert!(d[0].message.contains(says), "{}", d[0]);
     }
 }
+
+fn written(root: &Path) -> Value {
+    let text = std::fs::read_to_string(root.join("tokens/color-mode/dark.tokens.json")).unwrap();
+    serde_json::from_str(&text).unwrap()
+}
+
+#[test]
+fn a_token_gets_a_value_of_its_own_in_a_mode() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    write(
+        root,
+        "screens.json",
+        json!({ "format": "screens/0", "name": "T" }),
+    );
+    write(root, "tokens/base.tokens.json", base_tokens());
+    write(root, "tokens/t.resolver.json", resolver());
+    write(
+        root,
+        "tokens/color-mode/dark.tokens.json",
+        json!({ "color": { "page": { "$type": "color", "$value": "{color.black}", "$description": "Night" } } }),
+    );
+    let mut p = Project::open(root).unwrap();
+    let mut set = |token: &str, collection: &str, mode: &str, value: Value| {
+        edit::set_token_mode(&mut p, token, collection, mode, &value).map_err(|e| e.to_string())
+    };
+    let file = set("color.ink", "color-mode", "dark", json!("#ff0000")).unwrap();
+    assert!(file.ends_with("tokens/color-mode/dark.tokens.json"));
+    set("color.page", "color-mode", "dark", json!("{color.ink}")).unwrap();
+    let doc = written(root);
+    // It says its type, as its group doesn't, and what was there stays.
+    assert_eq!(doc["color"]["ink"]["$type"], "color");
+    assert_eq!(doc["color"]["ink"]["$value"]["hex"], "#ff0000");
+    assert_eq!(doc["color"]["page"]["$description"], "Night");
+    assert_eq!(doc["color"]["page"]["$value"], "{color.ink}");
+    set("space.gap", "color-mode", "dark", json!(12)).unwrap();
+    let gap = written(root)["space"]["gap"]["$value"].clone();
+    assert_eq!(gap["value"].as_f64(), Some(12.0));
+    assert_eq!(gap["unit"], "px");
+    // Back to normal, and nothing is left of its group.
+    set("space.gap", "color-mode", "dark", Value::Null).unwrap();
+    assert_eq!(written(root).get("space"), None);
+
+    let before = written(root);
+    for (token, collection, mode, value, why) in [
+        (
+            "color.ink",
+            "color-mode",
+            "dim",
+            json!("#fff"),
+            "no mode `dim`",
+        ),
+        (
+            "color.ink",
+            "colour",
+            "dark",
+            json!("#fff"),
+            "does not exist",
+        ),
+        (
+            "color.ink",
+            "color-mode",
+            "light",
+            json!("#fff"),
+            "is the default",
+        ),
+        (
+            "color.nope",
+            "color-mode",
+            "dark",
+            json!("#fff"),
+            "no token `color.nope`",
+        ),
+        (
+            "color.ink",
+            "color-mode",
+            "dark",
+            json!("reddish"),
+            "not a CSS color",
+        ),
+        (
+            "color.ink",
+            "color-mode",
+            "dark",
+            json!(4),
+            "a CSS color or",
+        ),
+        (
+            "space.pad",
+            "color-mode",
+            "dark",
+            json!("wide"),
+            "a number of points",
+        ),
+        (
+            "space.pad",
+            "color-mode",
+            "dark",
+            Value::Null,
+            "no value of its own",
+        ),
+        // Written inside the resolver file.
+        (
+            "space.gap",
+            "density",
+            "compact",
+            json!(2),
+            "can't be edited here",
+        ),
+        ("space.pad", "density", "compact", json!(2), "no token file"),
+    ] {
+        let e = set(token, collection, mode, value).unwrap_err();
+        assert!(e.contains(why), "{why}: {e}");
+        assert_eq!(written(root), before);
+    }
+    let dark: Modes = modes(&[("color-mode", "dark")]);
+    assert_eq!(
+        p.tokens_in(&dark).color("color.page").unwrap(),
+        Color::parse_hex("#ff0000").unwrap()
+    );
+    assert_eq!(
+        p.tokens.color("color.ink").unwrap(),
+        Color::parse_hex("#000000").unwrap()
+    );
+}
+
+/// A file that two modes use can't change for one of them.
+#[test]
+fn a_file_that_modes_share_is_left_alone() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    write(
+        root,
+        "screens.json",
+        json!({ "format": "screens/0", "name": "T" }),
+    );
+    write(root, "tokens/base.tokens.json", base_tokens());
+    write(
+        root,
+        "tokens/color-mode/dark.tokens.json",
+        json!({ "color": { "page": { "$type": "color", "$value": "{color.black}" } } }),
+    );
+    let mut shared = resolver();
+    shared["modifiers"]["color-mode"]["contexts"]["dim"] =
+        json!([{ "$ref": "color-mode/dark.tokens.json" }]);
+    write(root, "tokens/t.resolver.json", shared);
+    let mut p = Project::open(root).unwrap();
+    for (token, why) in [
+        ("color.page", "used for something else"),
+        ("color.ink", "no token file"),
+    ] {
+        let e = edit::set_token_mode(&mut p, token, "color-mode", "dark", &json!("#fff"));
+        assert!(e.unwrap_err().to_string().contains(why));
+    }
+}

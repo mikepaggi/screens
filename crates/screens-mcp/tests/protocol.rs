@@ -2225,3 +2225,32 @@ fn text_that_looks_like_json_is_kept() {
         assert!(doc.contains(&json!(text).to_string()), "{text}");
     }
 }
+
+/// A color that is too faint in dark mode can be fixed there.
+#[test]
+fn agents_can_give_a_token_a_dark_value() {
+    let (_tmp, dir) = starter();
+    let mut s = Server::open(&dir).unwrap();
+    let mut set = |value: Json| {
+        let args = json!({ "token": "color.text.primary", "collection": "color-mode", "mode": "dark", "value": value });
+        call(&mut s, "screens_set_token_mode", args)
+    };
+    let file = dir.join("tokens/color-mode/dark.tokens.json");
+    let before = std::fs::read(&file).unwrap();
+    // Almost black on black: refused, with the file as it was.
+    let r = set(json!("#111111"));
+    assert!(
+        r["isError"] == true && r.to_string().contains("a11y-contrast"),
+        "{r}"
+    );
+    assert_eq!(std::fs::read(&file).unwrap(), before);
+    let r = set(json!("#fafafa"));
+    assert_eq!(r["isError"], false, "{r}");
+    let r = &r["structuredContent"];
+    assert_eq!(r["file"], "tokens/color-mode/dark.tokens.json");
+    let dark = json!({ "modes": { "color-mode": "dark" } });
+    let r = call(&mut s, "screens_tokens", dark);
+    let tokens = r["structuredContent"]["tokens"].as_array().unwrap().clone();
+    let ink = tokens.iter().find(|t| t["path"] == "color.text.primary");
+    assert!(ink.unwrap().to_string().contains("#fafafa"), "{ink:?}");
+}

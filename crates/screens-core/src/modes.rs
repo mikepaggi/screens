@@ -196,6 +196,17 @@ impl ModeSystem {
         out
     }
 
+    /// The value a mode itself gives a token, if it changes it.
+    pub fn value_in(&self, path: &str, collection: &str, mode: &str) -> Option<&Token> {
+        self.layers.iter().rev().find_map(|l| match l {
+            Layer::Collection(i, modes) if self.collections[*i].name == collection => {
+                let i = self.collections[*i].modes.iter().position(|m| m == mode)?;
+                modes[i].get(path)
+            }
+            _ => None,
+        })
+    }
+
     /// Why `mode` can't be set for `collection`, if it can't.
     pub fn problem(&self, collection: &str, mode: &str) -> Option<(&'static str, String)> {
         let Some(c) = self.collection(collection) else {
@@ -355,7 +366,7 @@ pub fn referenced_files(resolver: &Json) -> Vec<String> {
 }
 
 /// `a/b/../c` → `a/c`, so one file has one path however it is referred to.
-pub(crate) fn tidy(path: &Path) -> PathBuf {
+pub fn tidy(path: &Path) -> PathBuf {
     let mut out = PathBuf::new();
     for part in path.components() {
         match part {

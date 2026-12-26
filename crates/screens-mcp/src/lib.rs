@@ -432,7 +432,7 @@ pub fn tools() -> Vec<Json> {
         ),
         tool(
             "screens_promote_to_token",
-            "Turn a layer's raw color or size into a new design token and point the field at it, e.g. a raw `fill` of `#2457f5` becomes `{color.brand.primary}`. The token goes into the token file and group of its nearest neighbors, as a DTCG color (or dimension in px, or number for opacity). At a breakpoint, a value the breakpoint overrides is promoted there; otherwise the base value is.",
+            "Turn a layer's raw color or size into a new design token and point the field at it, e.g. a raw `fill` of `#2457f5` becomes `{color.brand.primary}`. The token goes into the token file and group of its nearest neighbors, as a DTCG color (or dimension in px, or number for opacity). At a breakpoint, a value the breakpoint overrides is promoted there; otherwise the base value is. A new color is the same in every mode: give it a dark value with screens_set_token_mode.",
             json!({
                 "screen": screen,
                 "node": node,
@@ -442,6 +442,19 @@ pub fn tools() -> Vec<Json> {
                 "force": force
             }),
             &["screen", "node", "field", "token"],
+            false,
+        ),
+        tool(
+            "screens_set_token_mode",
+            "Give a token a value of its own in one mode, such as a lighter red in dark mode. Use it for a new color that fails contrast there, instead of another token for dark. It is saved in that mode's own token file, and every screen that uses the token follows. The token must exist: make one with screens_promote_to_token. Prefer another token as the value, such as `{color.neutral.50}`, when one fits.",
+            json!({
+                "token": { "type": "string", "description": "The token's path, e.g. `color.border.invalid`" },
+                "collection": { "type": "string", "description": "Collection name from screens_project, such as `color-mode`" },
+                "mode": { "type": "string", "description": "One of its modes, such as `dark`" },
+                "value": { "type": ["string", "number", "boolean", "array", "object", "null"], "description": "A CSS color, a number of points for a size, a `{token}`, or a DTCG value for another type. null goes back to the ordinary value" },
+                "force": force
+            }),
+            &["token", "collection", "mode", "value"],
             false,
         ),
         tool(
@@ -976,6 +989,7 @@ impl Server {
             "screens_reply_comment" => "reply_comment",
             "screens_create_component" => "create_component",
             "screens_promote_to_token" => "promote_to_token",
+            "screens_set_token_mode" => "set_token_mode",
             "screens_import_tokens" => "import_tokens",
             "screens_set_strings" => "set_strings",
             "screens_extract_strings" => "extract_strings",
@@ -1005,7 +1019,9 @@ impl Server {
         let Some(obj) = args.as_object_mut() else {
             return error_result("arguments must be an object".into());
         };
-        if matches!(cmd, "set" | "set_component_field") && obj.get("force") != Some(&json!(true)) {
+        if matches!(cmd, "set" | "set_component_field" | "set_token_mode")
+            && obj.get("force") != Some(&json!(true))
+        {
             unquote(obj);
         }
         obj.insert("cmd".into(), json!(cmd));

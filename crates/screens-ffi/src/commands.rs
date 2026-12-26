@@ -2347,6 +2347,26 @@ impl Session {
             // `{node, field, id}`, where `field` is `text` when left out. With
             // a `component` in place of a `screen`, the text is the
             // component's own, and `{prop, id}` is the default of a prop.
+            // Gives a `token` a `value` of its own in one `mode` of a
+            // `collection`, such as dark, or with null takes it away.
+            "set_token_mode" => {
+                let (token, collection, mode) = (s("token")?, s("collection")?, s("mode")?);
+                let value = req.get("value").ok_or("missing `value`")?;
+                let file = edit::token_mode_file(&self.project, token, collection, mode)
+                    .map_err(|e| e.to_string())?;
+                let mut diagnostics =
+                    self.guarded_paths(Reach::Project, vec![file.clone()], force, |p| {
+                        edit::set_token_mode(p, token, collection, mode, value)
+                            .map(|_| ())
+                            .map_err(|e| e.to_string())
+                    })?;
+                let file = rel(&screens_core::modes::tidy(&self.project.root), &file);
+                let found = validate_project_in_source(&self.project, &self.fonts);
+                diagnostics.extend(found.into_iter().filter(|d| {
+                    d.severity != Severity::Error && d.file.as_deref() == Some(file.as_str())
+                }));
+                Ok(json!({ "file": file, "diagnostics": diagnostics }))
+            }
             "extract_strings" => {
                 #[derive(serde::Deserialize)]
                 #[serde(deny_unknown_fields)]
